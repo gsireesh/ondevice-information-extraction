@@ -17,7 +17,7 @@ def tag_with_model(sentence, labels):
     message = client.messages.create(
         model="claude-haiku-4-5",
         max_tokens=1024,
-        system='In the message, you will be given a sentence. Tag the entities in it. Return a json object with this format: {"entities": [{"entity": "word", "type": "tag", "prefix": "word before", "suffix": "word after"}]}',
+        system='In the message, you will be given a sentence. Tag the entities in it. Return ONLY a raw JSON object with no extra text or markdown, with this format: {"entities": [{"entity": "word", "type": "tag", "prefix": "word before", "suffix": "word after"}]}',
         messages=[ 
             {
                 "role": "user",
@@ -30,8 +30,19 @@ def tag_with_model(sentence, labels):
     for block in message.content:
         if block.type == "text":
             json_text = block.text
-            print(block.text)
-    return json.loads(json_text[8:-4])
+
+    json_text = json_text.strip()
+    if json_text.startswith("```json"):
+        json_text = json_text.removeprefix("```json").removesuffix("```").strip()
+    elif json_text.startswith("```"):
+        json_text = json_text.removeprefix("```").removesuffix("```").strip()
+
+    try:
+      return json.loads(json_text)
+    except json.JSONDecodeError:
+      return {"entities": []}
+
+    #return json.loads(json_text)
 
 #DSPy model
 class ExtractEvent(dspy.Signature):
@@ -69,18 +80,16 @@ def prediction(data: gen_Dataset, model: str) -> PredictionResult:
         sentence = " ".join(token)
         entities = tag_fn(sentence, allowed_labels)
         output = entities.get("entities", [])
-        lower_tokens = [t.lower() for t in token]
 
         for item in output:
             entity_text = item["entity"]
             label = item["type"]
 
             entity_tokens = entity_text.split()
-            lower_entity = [t.lower() for t in entity_tokens]
             base_label = label[2:] if label.startswith(("B-", "I-")) else label
 
             for j in range(len(token)):
-                if lower_tokens[j:j+len(entity_tokens)] == lower_entity:
+                if token[j:j+len(entity_tokens)] == entity_tokens:
                     pred_tags[j] = f"B-{base_label}"
 
                     base_label = label[2:] if label.startswith("B-") else label
@@ -90,4 +99,4 @@ def prediction(data: gen_Dataset, model: str) -> PredictionResult:
 
         y_pred.append(pred_tags)
     
-    return PredictionResult(y_true=data.true_tags, y_pred=y_pred)
+    return PredictionResult(y_pred=y_pred)

@@ -10,7 +10,6 @@ class gen_Dataset:
 
 @dataclass
 class PredictionResult:
-    y_true: List[List[str]]
     y_pred: List[List[str]]
 
 @dataclass

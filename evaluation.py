@@ -13,20 +13,28 @@ def _():
     from data import load_data
     from prediction import prediction
 
-    def compute_metric(result: PredictionResult) -> EvalMetric:
+    def compute_metric(y_true: list[list[str]], result: PredictionResult) -> EvalMetric:
         return EvalMetric(
-            f1=f1_score(result.y_true, result.y_pred),
-            precision=precision_score(result.y_true, result.y_pred),
-            recall=recall_score(result.y_true, result.y_pred)
+            f1=f1_score(y_true, result.y_pred),
+            precision=precision_score(y_true, result.y_pred),
+            recall=recall_score(y_true, result.y_pred)
         )
 
     def evaluate(model_name: str, dataset_name: str, split: str, subset: str | None) -> EvalMetric:
         data = load_data(dataset_name, subset=subset, split=split)
         pred_result = prediction(data, model=model_name)
-        return compute_metric(pred_result)
+        #breakpoint()
+        return compute_metric(data.true_tags, pred_result)
 
     if __name__ == "__main__":
-        print(evaluate("dspy", "DFKI-SLT/cross_ner", split="test[:5]", subset="conll2003"))
+        if __name__ == "__main__":
+            models = ["dspy", "llm"]
+            subsets = ["conll2003"]
+
+            for subset in subsets:
+                for model in models:
+                    metric = evaluate(model, "DFKI-SLT/cross_ner", split="test[:100]", subset=subset)
+                    print(f"{subset} | {model} | F1: {metric.f1} | P: {metric.precision} | R: {metric.recall}")
     return
 
 
