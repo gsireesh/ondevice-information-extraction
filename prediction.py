@@ -40,7 +40,7 @@ def tag_with_model(sentence, labels):
     try:
       return json.loads(json_text)
     except json.JSONDecodeError:
-      return {"entities": []}
+      return None
 
     #return json.loads(json_text)
 
@@ -60,7 +60,10 @@ def tag_with_dspy(sentence, label):
 
     result = tag_generator(sentence=sentence, labels=label)
 
-    return json.loads(result.json_output)
+    try:
+      return json.loads(result.json_output)
+    except json.JSONDecodeError:
+      return None
 
 #models
 PREDICTION_MODELS = {
@@ -69,34 +72,57 @@ PREDICTION_MODELS = {
     #add more later
 }
 
-def prediction(data: gen_Dataset, model: str) -> PredictionResult:
+def prediction(data: gen_Dataset, model: str, filter_invalid_tags: bool) -> PredictionResult:
     tag_fn = PREDICTION_MODELS[model]
     allowed_labels = str(list(data.label2id.keys()))
+    valid_labels = {label[2:] if label.startswith(("B-", "I-")) else label for label in data.label2id.keys()}
+    valid_labels.discard("O")
+  
     y_pred = []
+    format_fails = 0
+    invalid_tag = 0
+    total_predicted_entities = 0
 
     for token in data.tokens:
         pred_tags = ["O"] * len(token)
 
         sentence = " ".join(token)
         entities = tag_fn(sentence, allowed_labels)
+
+        if entities is None:
+          format_fails += 1
+          y_pred.append(pred_tags)
+          continue
+        
         output = entities.get("entities", [])
 
         for item in output:
+            total_predicted_entities += 1
             entity_text = item["entity"]
             label = item["type"]
 
-            entity_tokens = entity_text.split()
+            if label == "O":
+              continue
+              
             base_label = label[2:] if label.startswith(("B-", "I-")) else label
 
+            if base_label not in valid_labels:
+              invalid_tag += 1
+              if filter_invalid_tags:
+                continue
+
+            entity_tokens = entity_text.split()
             for j in range(len(token)):
                 if token[j:j+len(entity_tokens)] == entity_tokens:
                     pred_tags[j] = f"B-{base_label}"
-
-                    base_label = label[2:] if label.startswith("B-") else label
                     for k in range(1, len(entity_tokens)):
                         pred_tags[j+k] = f"I-{base_label}"
                     break
 
         y_pred.append(pred_tags)
+
+    n = len(data.tokens)
+    print(f"[{model}] Format fails: {format_fails}/{n} (adherence: {(n - format_fails) / n:.2%})")
+    print(f"[{model}] Invalid tags: {invalid_tag}/{total_predicted_entities}")
     
     return PredictionResult(y_pred=y_pred)
